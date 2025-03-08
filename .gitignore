@@ -1,0 +1,14 @@
+# Binaries
+bin/
+*.test
+coverage.out
+coverage.html
+
+# IDE / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*~
+
+vendor/
