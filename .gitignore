@@ -12,3 +12,5 @@ coverage.html
 *~
 
 vendor/
+go.work
+go.work.sum

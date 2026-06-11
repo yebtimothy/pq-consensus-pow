@@ -2,7 +2,7 @@ module github.com/yebtimothy/pq-consensus-pow
 
 go 1.25.7
 
-require github.com/yebtimothy/p2p-consensus v0.0.0
+require github.com/yebtimothy/p2p-consensus v0.0.0-20250828154000-2dad75797867
 
 require (
 	filippo.io/bigmod v0.1.1-0.20260103110540-f8a47775ebe5 // indirect
@@ -95,5 +95,3 @@ require (
 	google.golang.org/protobuf v1.36.6 // indirect
 	lukechampine.com/blake3 v1.4.1 // indirect
 )
-
-replace github.com/yebtimothy/p2p-consensus => ../p2p-consensus

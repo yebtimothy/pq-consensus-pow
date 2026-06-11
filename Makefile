@@ -1,4 +1,4 @@
-.PHONY: all libs build test test-pow test-integration bench clean
+.PHONY: all libs build test test-unit test-pow test-integration bench clean
 
 export CGO_ENABLED=1
 export PATH := $(HOME)/sdk/go/bin:$(PATH)
@@ -15,8 +15,10 @@ libs:
 	$(MAKE) -C $(PQDILITHIUM)
 	$(MAKE) -C $(PQPOW)
 
-test: libs
-	go test -v ./...
+test: libs test-unit test-integration
+
+test-unit: libs
+	go test -v ./consensus/ ./powbridge/ ./keys/ -count=1
 
 test-pow:
 	go test -v ./powbridge/... ./consensus/ -run 'Pow|Prove|Verify' -count=1

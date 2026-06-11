@@ -25,25 +25,53 @@ Challenge bound into PoW: `height:round:blockHash` (same binding as `p2p-consens
 - Go 1.25+ with **CGO_ENABLED=1**
 - Clang (Xcode CLI tools)
 
-### Sibling repos (required)
+### Sibling repos (CGO + local dev)
 
-Clone into the same parent directory. `go.mod` uses `replace` for
-[`p2p-consensus`](https://github.com/yebtimothy/p2p-consensus) — a flat sibling
-layout is required; `go install` from GitHub alone is not supported yet.
+C static libraries **must** live as siblings. Go networking deps are fetched
+from GitHub via `go.mod` (no committed `replace`).
 
 ```text
 GitUser/
 ├── pq-dilithium-c/      ← tag v0.1.0 (see below)
 ├── pq-pow-dilithium/
-├── p2p-consensus/
+├── p2p-consensus/       ← optional: for go.work local override
 └── pq-consensus-pow/    ← this repo
 ```
 
 | Dependency | Role | Pin |
 |------------|------|-----|
 | [`pq-dilithium-c`](https://github.com/yebtimothy/pq-dilithium-c) | ML-DSA-65 sign/verify (CGO) | **`v0.1.0`** |
-| [`pq-pow-dilithium`](https://github.com/yebtimothy/pq-pow-dilithium) | fused PoW miner/verifier | `main` |
-| [`p2p-consensus`](https://github.com/yebtimothy/p2p-consensus) | libp2p + GossipSub node | `main` |
+| [`pq-pow-dilithium`](https://github.com/yebtimothy/pq-pow-dilithium) | fused PoW miner/verifier (CGO) | sibling / `main` |
+| [`p2p-consensus`](https://github.com/yebtimothy/p2p-consensus) | libp2p + GossipSub node (Go) | **`v0.0.0-20250828154000-2dad75797867`** |
+
+### Go module consumption
+
+**Clone from GitHub** (CI or another machine):
+
+```bash
+git clone https://github.com/yebtimothy/pq-consensus-pow.git
+cd pq-consensus-pow
+# also clone pq-dilithium-c + pq-pow-dilithium siblings for CGO
+make libs && make build
+```
+
+`go get github.com/yebtimothy/pq-consensus-pow/...` resolves
+[`p2p-consensus`](https://github.com/yebtimothy/p2p-consensus) from the module proxy.
+CGO cannot be vendored through the proxy — keep the C siblings checked out locally.
+
+**Local multi-repo dev** (edit `p2p-consensus` alongside this repo):
+
+```bash
+cp go.work.example go.work   # gitignored; points at ../p2p-consensus
+make libs
+make test-unit               # fast unit tests only
+```
+
+Or one-off replace (do not commit):
+
+```bash
+go mod edit -replace=github.com/yebtimothy/p2p-consensus=../p2p-consensus
+```
 
 Pin the C library before building:
 
@@ -65,9 +93,10 @@ make libs    # required once per pq-dilithium-c / pq-pow-dilithium rebuild
 ```bash
 make libs               # build pq-dilithium-c + pq-pow-dilithium static libs
 make build              # compile bin/validator demo binary
-make test               # unit + integration tests (runs make libs)
+make test-unit          # fast CGO unit tests (recommended)
 make test-pow           # PoW-focused unit tests only
-make test-integration   # 4-node local cluster test
+make test-integration   # 4-node cluster (heavy; libp2p + PoW mining)
+make test               # test-unit + test-integration
 ```
 
 ## Run a validator (demo)

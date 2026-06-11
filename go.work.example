@@ -1,0 +1,13 @@
+// Local multi-repo development: copy to go.work (gitignored) at repo root.
+//
+//   cp go.work.example go.work
+//
+// This overrides the published p2p-consensus module with your sibling checkout.
+// CGO still requires ../pq-dilithium-c and ../pq-pow-dilithium — run make libs.
+
+go 1.25.7
+
+use (
+	.
+	../p2p-consensus
+)
