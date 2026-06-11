@@ -140,10 +140,44 @@ func (e *Engine) run() {
 	}
 }
 
+func (e *Engine) stopPhaseTimers() {
+	if e.proposeTimer != nil {
+		e.proposeTimer.Stop()
+		e.proposeTimer = nil
+	}
+	if e.prevoteTimer != nil {
+		e.prevoteTimer.Stop()
+		e.prevoteTimer = nil
+	}
+	if e.precommitTimer != nil {
+		e.precommitTimer.Stop()
+		e.precommitTimer = nil
+	}
+}
+
+func (e *Engine) startPrevoteTimer(height int64, round int32) {
+	if e.prevoteTimer != nil {
+		e.prevoteTimer.Stop()
+	}
+	e.prevoteTimer = time.AfterFunc(e.timeoutPrevote, func() {
+		e.handlePrevoteTimeout(height, round)
+	})
+}
+
+func (e *Engine) startPrecommitTimer(height int64, round int32) {
+	if e.precommitTimer != nil {
+		e.precommitTimer.Stop()
+	}
+	e.precommitTimer = time.AfterFunc(e.timeoutPrecommit, func() {
+		e.handlePrecommitTimeout(height, round)
+	})
+}
+
 func (e *Engine) enterNewRound(round int32) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
+	e.stopPhaseTimers()
 	e.State.ResetRound(round)
 	h := e.State.Height
 	r := e.State.Round
@@ -300,6 +334,32 @@ func (e *Engine) handleProposeTimeout(height int64, round int32) {
 	e.emitVote(VotePrevote, "")
 }
 
+func (e *Engine) handlePrevoteTimeout(height int64, round int32) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if e.State.Height != height || e.State.Round != round || e.State.GetCurrentStep() != StepPropose {
+		return
+	}
+	log.Printf("[POW-ENGINE] [%s] prevote timeout h=%d r=%d, precommitting nil",
+		shortAddr(e.KeyPair.Address()), height, round)
+	e.State.SetStep(StepPrevote)
+	e.executePrecommitPhase("")
+}
+
+func (e *Engine) handlePrecommitTimeout(height int64, round int32) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if e.State.Height != height || e.State.Round != round || e.State.GetCurrentStep() != StepPrevote {
+		return
+	}
+	log.Printf("[POW-ENGINE] [%s] precommit timeout h=%d r=%d, advancing round",
+		shortAddr(e.KeyPair.Address()), height, round)
+	e.State.SetStep(StepPrecommit)
+	go e.enterNewRound(round + 1)
+}
+
 func (e *Engine) handleVote(vote *Vote) {
 	if vote.Height != e.State.Height {
 		return
@@ -328,9 +388,17 @@ func (e *Engine) handleVote(vote *Vote) {
 	}
 
 	if vote.Type == VotePrevote && e.State.GetCurrentStep() == StepPropose {
+		if e.prevoteTimer != nil {
+			e.prevoteTimer.Stop()
+			e.prevoteTimer = nil
+		}
 		e.State.SetStep(StepPrevote)
 		e.executePrecommitPhase(blockHash)
 	} else if vote.Type == VotePrecommit && e.State.GetCurrentStep() == StepPrevote {
+		if e.precommitTimer != nil {
+			e.precommitTimer.Stop()
+			e.precommitTimer = nil
+		}
 		e.State.SetStep(StepPrecommit)
 		e.executeCommitPhase(blockHash)
 	}
@@ -386,6 +454,15 @@ func (e *Engine) emitVote(vType VoteType, blockHash string) {
 		return
 	}
 	e.broadcastMsg(MsgVote, vote)
+
+	height := e.State.Height
+	round := e.State.Round
+	switch vType {
+	case VotePrevote:
+		e.startPrevoteTimer(height, round)
+	case VotePrecommit:
+		e.startPrecommitTimer(height, round)
+	}
 }
 
 func (e *Engine) broadcastMsg(mType MsgType, payload interface{}) {
