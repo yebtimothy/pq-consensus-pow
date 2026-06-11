@@ -61,9 +61,14 @@ func (p *PowProposal) SignPow(kp *keys.KeyPair, difficulty uint, maxIters uint64
 }
 
 // VerifyPow checks proposer identity and fused PoW at the declared difficulty.
-func (p *PowProposal) VerifyPow() (bool, error) {
+// minDifficulty is the network-enforced floor; proposals below it are rejected
+// even if the signature is valid at a lower target.
+func (p *PowProposal) VerifyPow(minDifficulty uint) (bool, error) {
 	if p.Proposer == "" || p.PowSig == "" {
 		return false, fmt.Errorf("missing proposer or pow signature")
+	}
+	if p.Difficulty < minDifficulty {
+		return false, fmt.Errorf("difficulty %d below network minimum %d", p.Difficulty, minDifficulty)
 	}
 	sig, err := hex.DecodeString(p.PowSig)
 	if err != nil {

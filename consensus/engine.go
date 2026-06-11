@@ -246,9 +246,10 @@ func (e *Engine) handleProposal(prop *PowProposal) {
 		return
 	}
 
-	valid, err := prop.VerifyPow()
+	valid, err := prop.VerifyPow(e.PowDifficulty)
 	if err != nil || !valid {
-		log.Printf("[POW-ENGINE] [%s] invalid PoW proposal at height %d", shortAddr(e.KeyPair.Address()), prop.Height)
+		log.Printf("[POW-ENGINE] [%s] invalid PoW proposal at height %d: %v",
+			shortAddr(e.KeyPair.Address()), prop.Height, err)
 		return
 	}
 
