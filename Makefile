@@ -1,4 +1,4 @@
-.PHONY: all libs test test-pow test-integration bench clean
+.PHONY: all libs build test test-pow test-integration bench clean
 
 export CGO_ENABLED=1
 export PATH := $(HOME)/sdk/go/bin:$(PATH)
@@ -6,7 +6,10 @@ export PATH := $(HOME)/sdk/go/bin:$(PATH)
 PQDILITHIUM := ../pq-dilithium-c
 PQPOW := ../pq-pow-dilithium
 
-all: libs test
+all: libs build test
+
+build: libs
+	go build -o bin/validator ./cmd/validator
 
 libs:
 	$(MAKE) -C $(PQDILITHIUM)
@@ -24,4 +27,5 @@ test-integration: libs
 clean:
 	$(MAKE) -C $(PQPOW) clean
 	$(MAKE) -C $(PQDILITHIUM) clean
+	rm -f bin/validator
 	go clean -testcache

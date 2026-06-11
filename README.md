@@ -38,9 +38,29 @@ GitUser/
 
 ```bash
 make libs          # build pq-dilithium-c + pq-pow-dilithium static libs
+make build         # compile bin/validator demo binary
 make test          # CGO unit tests (powbridge + proposal round-trip)
 make test-pow      # PoW-focused tests only
+make test-integration   # 4-node local cluster test
 ```
+
+## Run a validator (demo)
+
+Terminal 1 — bootstrap node:
+
+```bash
+make build
+./bin/validator -port 9401 -pow-difficulty 6
+```
+
+Note the printed `multiaddr` and `id` (hex pubkey). Repeat on ports 9402–9404, passing the same validator set once all four IDs are known:
+
+```bash
+./bin/validator -port 9402 -bootstrap '<node-1-multiaddr>' \
+  -validators 'PUBKEY1,PUBKEY2,PUBKEY3,PUBKEY4' -pow-difficulty 6
+```
+
+Committed blocks are logged as `[validator] committed height=...`.
 
 PoW mining in tests uses **D=6** for speed. Production proposers default to **D=10** (`DefaultEngineConfig`).
 
