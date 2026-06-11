@@ -48,6 +48,43 @@ func TestPowProposalRoundTrip(t *testing.T) {
 	}
 }
 
+func TestPowProposalValidateStructure(t *testing.T) {
+	kp, err := keys.GenerateKeyPair()
+	if err != nil {
+		t.Fatalf("keygen: %v", err)
+	}
+
+	block := consensus.Block{
+		Height:        1,
+		Round:         0,
+		Txs:           []string{"tx1"},
+		PrevBlockHash: "",
+		Proposer:      kp.Address(),
+	}
+
+	prop := consensus.PowProposal{
+		Height:   1,
+		Round:    0,
+		Block:    block,
+		Proposer: kp.Address(),
+	}
+
+	if err := prop.ValidateStructure(""); err != nil {
+		t.Fatalf("valid structure: %v", err)
+	}
+
+	prop.Block.Height = 2
+	if err := prop.ValidateStructure(""); err == nil {
+		t.Fatal("expected height mismatch error")
+	}
+	prop.Block.Height = 1
+
+	prop.Block.PrevBlockHash = "deadbeef"
+	if err := prop.ValidateStructure(""); err == nil {
+		t.Fatal("expected prev hash mismatch at genesis")
+	}
+}
+
 func TestPowProposalRejectsBelowNetworkDifficulty(t *testing.T) {
 	kp, err := keys.GenerateKeyPair()
 	if err != nil {

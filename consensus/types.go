@@ -48,6 +48,24 @@ func (p *PowProposal) Challenge() []byte {
 	return []byte(fmt.Sprintf("%d:%d:%s", p.Height, p.Round, p.Block.Hash()))
 }
 
+// ValidateStructure checks that embedded block metadata matches the proposal
+// envelope and the expected parent block hash (empty at genesis).
+func (p *PowProposal) ValidateStructure(expectedPrevHash string) error {
+	if p.Block.Height != p.Height {
+		return fmt.Errorf("block height %d != proposal height %d", p.Block.Height, p.Height)
+	}
+	if p.Block.Round != p.Round {
+		return fmt.Errorf("block round %d != proposal round %d", p.Block.Round, p.Round)
+	}
+	if p.Block.Proposer != p.Proposer {
+		return fmt.Errorf("block proposer mismatch")
+	}
+	if p.Block.PrevBlockHash != expectedPrevHash {
+		return fmt.Errorf("block prev hash mismatch: want %s got %s", expectedPrevHash, p.Block.PrevBlockHash)
+	}
+	return nil
+}
+
 // SignPow mines a fused PoW signature at the given difficulty using the proposer secret key.
 func (p *PowProposal) SignPow(kp *keys.KeyPair, difficulty uint, maxIters uint64, threads uint) error {
 	sig, err := proveFused(kp, p.Challenge(), difficulty, maxIters, threads)

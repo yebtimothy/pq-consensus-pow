@@ -199,6 +199,17 @@ func (e *Engine) proposeBlock(height int64, round int32) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
+	if e.State.Height != height || e.State.Round != round || e.State.GetCurrentStep() != StepPropose {
+		log.Printf("[POW-ENGINE] [%s] discarding stale PoW proposal mined for h=%d r=%d (now h=%d r=%d step=%s)",
+			shortAddr(addr), height, round, e.State.Height, e.State.Round, e.State.GetCurrentStep())
+		return
+	}
+	if e.State.GetProposer(height, round) != addr {
+		log.Printf("[POW-ENGINE] [%s] discarding PoW proposal: no longer proposer for h=%d r=%d",
+			shortAddr(addr), height, round)
+		return
+	}
+
 	e.broadcastMsg(MsgProposal, prop)
 	log.Printf("[POW-ENGINE] [%s] PROPOSED block %s height=%d round=%d",
 		shortAddr(addr), shortHash(block.Hash()), height, round)
@@ -243,6 +254,16 @@ func (e *Engine) handleProposal(prop *PowProposal) {
 	if prop.Proposer != expected {
 		log.Printf("[POW-ENGINE] [%s] wrong proposer: want %s got %s",
 			shortAddr(e.KeyPair.Address()), shortAddr(expected), shortAddr(prop.Proposer))
+		return
+	}
+
+	var expectedPrevHash string
+	if e.LastBlock != nil {
+		expectedPrevHash = e.LastBlock.Hash()
+	}
+	if err := prop.ValidateStructure(expectedPrevHash); err != nil {
+		log.Printf("[POW-ENGINE] [%s] invalid proposal structure at height %d: %v",
+			shortAddr(e.KeyPair.Address()), prop.Height, err)
 		return
 	}
 
