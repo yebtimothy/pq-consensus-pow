@@ -26,6 +26,10 @@ type ConsensusMessage struct {
 	Payload []byte  `json:"payload"`
 }
 
+// proposalCacheRetainHeights is how many heights of cached proposals to keep
+// after a commit (current + one prior for late-round lookups).
+const proposalCacheRetainHeights int64 = 2
+
 // Engine drives BFT consensus with PQ-authenticated (PoW) block proposals.
 type Engine struct {
 	mu sync.Mutex
@@ -469,6 +473,7 @@ func (e *Engine) executeCommitPhase(blockHash string) {
 			}
 			nextH := e.State.Height + 1
 			e.State.NextHeight(nextH)
+			e.pruneProposalCache(nextH - proposalCacheRetainHeights + 1)
 			go e.enterNewRound(0)
 		} else {
 			go e.enterNewRound(e.State.Round + 1)
@@ -516,6 +521,15 @@ func (e *Engine) broadcastMsg(mType MsgType, payload interface{}) {
 	}
 	if err := e.Node.Broadcast(envBytes); err != nil {
 		log.Printf("[POW-ENGINE] broadcast: %v", err)
+	}
+}
+
+// pruneProposalCache drops cached proposals below keepFromHeight.
+func (e *Engine) pruneProposalCache(keepFromHeight int64) {
+	for h := range e.proposals {
+		if h < keepFromHeight {
+			delete(e.proposals, h)
+		}
 	}
 }
 
