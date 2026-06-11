@@ -24,23 +24,49 @@ Challenge bound into PoW: `height:round:blockHash` (same binding as `p2p-consens
 
 - Go 1.25+ with **CGO_ENABLED=1**
 - Clang (Xcode CLI tools)
-- Sibling repos built automatically by `make`:
+
+### Sibling repos (required)
+
+Clone into the same parent directory. `go.mod` uses `replace` for
+[`p2p-consensus`](https://github.com/yebtimothy/p2p-consensus) — a flat sibling
+layout is required; `go install` from GitHub alone is not supported yet.
 
 ```text
 GitUser/
-├── pq-dilithium-c/
+├── pq-dilithium-c/      ← tag v0.1.0 (see below)
 ├── pq-pow-dilithium/
 ├── p2p-consensus/
 └── pq-consensus-pow/    ← this repo
 ```
 
+| Dependency | Role | Pin |
+|------------|------|-----|
+| [`pq-dilithium-c`](https://github.com/yebtimothy/pq-dilithium-c) | ML-DSA-65 sign/verify (CGO) | **`v0.1.0`** |
+| [`pq-pow-dilithium`](https://github.com/yebtimothy/pq-pow-dilithium) | fused PoW miner/verifier | `main` |
+| [`p2p-consensus`](https://github.com/yebtimothy/p2p-consensus) | libp2p + GossipSub node | `main` |
+
+Pin the C library before building:
+
+```bash
+cd ../pq-dilithium-c
+git fetch --tags
+git checkout v0.1.0
+cd ../pq-consensus-pow
+```
+
+Always build static libs before `go test`, `go build`, or `./bin/validator`:
+
+```bash
+make libs    # required once per pq-dilithium-c / pq-pow-dilithium rebuild
+```
+
 ## Build & test
 
 ```bash
-make libs          # build pq-dilithium-c + pq-pow-dilithium static libs
-make build         # compile bin/validator demo binary
-make test          # CGO unit tests (powbridge + proposal round-trip)
-make test-pow      # PoW-focused tests only
+make libs               # build pq-dilithium-c + pq-pow-dilithium static libs
+make build              # compile bin/validator demo binary
+make test               # unit + integration tests (runs make libs)
+make test-pow           # PoW-focused unit tests only
 make test-integration   # 4-node local cluster test
 ```
 
