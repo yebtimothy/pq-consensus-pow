@@ -149,3 +149,45 @@ func (cs *ConsensusState) GetCurrentStep() ConsensusStep {
 	defer cs.mu.RUnlock()
 	return cs.Step
 }
+
+// lockedBlockHash returns the hash of the locked block, or "" if unlocked.
+func (cs *ConsensusState) lockedBlockHash() string {
+	if cs.LockedBlock == nil || cs.LockedRound < 0 {
+		return ""
+	}
+	return cs.LockedBlock.Hash()
+}
+
+// validBlockHash returns the hash of the valid block seen earlier this height, or "".
+func (cs *ConsensusState) validBlockHash() string {
+	if cs.ValidBlock == nil || cs.ValidRound < 0 {
+		return ""
+	}
+	return cs.ValidBlock.Hash()
+}
+
+// proposalConflictsWithLock reports whether prop must be rejected while locked.
+func (cs *ConsensusState) proposalConflictsWithLock(prop *PowProposal) bool {
+	if cs.LockedBlock == nil || cs.LockedRound < 0 {
+		return false
+	}
+	return prop.Block.Hash() != cs.LockedBlock.Hash() && prop.Round <= cs.LockedRound
+}
+
+// prevoteTargetOnProposeTimeout picks the block hash to prevote when the proposer
+// is silent: locked block, then valid block, otherwise nil.
+func (cs *ConsensusState) prevoteTargetOnProposeTimeout() string {
+	if h := cs.lockedBlockHash(); h != "" {
+		return h
+	}
+	if h := cs.validBlockHash(); h != "" {
+		return h
+	}
+	return ""
+}
+
+// precommitTargetOnPrevoteTimeout picks the block hash to precommit when prevote
+// quorum is not reached in time.
+func (cs *ConsensusState) precommitTargetOnPrevoteTimeout() string {
+	return cs.lockedBlockHash()
+}

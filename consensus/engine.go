@@ -195,6 +195,32 @@ func (e *Engine) enterNewRound(round int32) {
 	}
 }
 
+func (e *Engine) buildProposeBlock(height int64, round int32, addr, prevHash string) Block {
+	if e.State.ValidBlock != nil && e.State.ValidRound >= 0 && round > e.State.ValidRound {
+		block := *e.State.ValidBlock
+		block.Height = height
+		block.Round = round
+		block.Proposer = addr
+		block.PrevBlockHash = prevHash
+		return block
+	}
+	if e.State.LockedBlock != nil && e.State.LockedRound >= 0 && round > e.State.LockedRound {
+		block := *e.State.LockedBlock
+		block.Height = height
+		block.Round = round
+		block.Proposer = addr
+		block.PrevBlockHash = prevHash
+		return block
+	}
+	return Block{
+		Height:        height,
+		Round:         round,
+		Txs:           []string{fmt.Sprintf("tx-h%d-r%d-%d", height, round, time.Now().UnixNano())},
+		PrevBlockHash: prevHash,
+		Proposer:      addr,
+	}
+}
+
 func (e *Engine) proposeBlock(height int64, round int32) {
 	e.mu.Lock()
 	var prevHash string
@@ -206,15 +232,8 @@ func (e *Engine) proposeBlock(height int64, round int32) {
 	threads := e.PowThreads
 	kp := e.KeyPair
 	addr := kp.Address()
+	block := e.buildProposeBlock(height, round, addr, prevHash)
 	e.mu.Unlock()
-
-	block := Block{
-		Height:        height,
-		Round:         round,
-		Txs:           []string{fmt.Sprintf("tx-h%d-r%d-%d", height, round, time.Now().UnixNano())},
-		PrevBlockHash: prevHash,
-		Proposer:      addr,
-	}
 
 	prop := PowProposal{
 		Height: height,
@@ -301,6 +320,12 @@ func (e *Engine) handleProposal(prop *PowProposal) {
 		return
 	}
 
+	if e.State.proposalConflictsWithLock(prop) {
+		log.Printf("[POW-ENGINE] [%s] reject proposal %s: conflicts with lock at round %d",
+			shortAddr(e.KeyPair.Address()), shortHash(prop.Block.Hash()), e.State.LockedRound)
+		return
+	}
+
 	valid, err := prop.VerifyPow(e.PowDifficulty)
 	if err != nil || !valid {
 		log.Printf("[POW-ENGINE] [%s] invalid PoW proposal at height %d: %v",
@@ -329,9 +354,15 @@ func (e *Engine) handleProposeTimeout(height int64, round int32) {
 	if e.State.Height != height || e.State.Round != round || e.State.GetCurrentStep() != StepPropose {
 		return
 	}
-	log.Printf("[POW-ENGINE] [%s] propose timeout h=%d r=%d, prevoting nil",
-		shortAddr(e.KeyPair.Address()), height, round)
-	e.emitVote(VotePrevote, "")
+	target := e.State.prevoteTargetOnProposeTimeout()
+	if target == "" {
+		log.Printf("[POW-ENGINE] [%s] propose timeout h=%d r=%d, prevoting nil",
+			shortAddr(e.KeyPair.Address()), height, round)
+	} else {
+		log.Printf("[POW-ENGINE] [%s] propose timeout h=%d r=%d, prevoting locked/valid block %s",
+			shortAddr(e.KeyPair.Address()), height, round, shortHash(target))
+	}
+	e.emitVote(VotePrevote, target)
 }
 
 func (e *Engine) handlePrevoteTimeout(height int64, round int32) {
@@ -341,10 +372,16 @@ func (e *Engine) handlePrevoteTimeout(height int64, round int32) {
 	if e.State.Height != height || e.State.Round != round || e.State.GetCurrentStep() != StepPropose {
 		return
 	}
-	log.Printf("[POW-ENGINE] [%s] prevote timeout h=%d r=%d, precommitting nil",
-		shortAddr(e.KeyPair.Address()), height, round)
+	target := e.State.precommitTargetOnPrevoteTimeout()
+	if target == "" {
+		log.Printf("[POW-ENGINE] [%s] prevote timeout h=%d r=%d, precommitting nil",
+			shortAddr(e.KeyPair.Address()), height, round)
+	} else {
+		log.Printf("[POW-ENGINE] [%s] prevote timeout h=%d r=%d, precommitting locked block %s",
+			shortAddr(e.KeyPair.Address()), height, round, shortHash(target))
+	}
 	e.State.SetStep(StepPrevote)
-	e.executePrecommitPhase("")
+	e.executePrecommitPhase(target)
 }
 
 func (e *Engine) handlePrecommitTimeout(height int64, round int32) {
@@ -406,7 +443,7 @@ func (e *Engine) handleVote(vote *Vote) {
 
 func (e *Engine) executePrecommitPhase(blockHash string) {
 	if blockHash != "" {
-		p := e.getCachedProposal(e.State.Height, e.State.Round, blockHash)
+		p := e.lookupCachedProposal(e.State.Height, e.State.Round, blockHash)
 		if p != nil {
 			e.State.LockedBlock = &p.Block
 			e.State.LockedRound = e.State.Round
@@ -419,7 +456,7 @@ func (e *Engine) executePrecommitPhase(blockHash string) {
 
 func (e *Engine) executeCommitPhase(blockHash string) {
 	if blockHash != "" {
-		p := e.getCachedProposal(e.State.Height, e.State.Round, blockHash)
+		p := e.lookupCachedProposal(e.State.Height, e.State.Round, blockHash)
 		if p != nil {
 			committedBlock := p.Block
 			e.LastBlock = &committedBlock
@@ -501,6 +538,27 @@ func (e *Engine) getCachedProposal(h int64, r int32, hash string) *PowProposal {
 		return nil
 	}
 	return e.proposals[h][r][hash]
+}
+
+// lookupCachedProposal finds a proposal by hash at the current height, searching
+// earlier rounds when a locked/valid block is re-proposed.
+func (e *Engine) lookupCachedProposal(h int64, round int32, hash string) *PowProposal {
+	if p := e.getCachedProposal(h, round, hash); p != nil {
+		return p
+	}
+	rounds, ok := e.proposals[h]
+	if !ok {
+		return nil
+	}
+	for r, byHash := range rounds {
+		if r == round {
+			continue
+		}
+		if p, ok := byHash[hash]; ok {
+			return p
+		}
+	}
+	return nil
 }
 
 func shortAddr(addr string) string {
