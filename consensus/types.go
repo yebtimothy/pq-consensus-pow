@@ -3,8 +3,9 @@ package consensus
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
+	"strconv"
+	"strings"
 
 	"github.com/yebtimothy/pq-consensus-pow/keys"
 )
@@ -26,11 +27,30 @@ type Block struct {
 	Proposer      string   `json:"proposer"`
 }
 
-// Hash returns the SHA256 hash of the block structure.
+// canonicalBytes returns a deterministic, delimiter-separated wire encoding
+// used for consensus hashing (independent of JSON field ordering).
+func (b *Block) canonicalBytes() []byte {
+	var sb strings.Builder
+	sb.WriteString(strconv.FormatInt(b.Height, 10))
+	sb.WriteByte(0)
+	sb.WriteString(strconv.FormatInt(int64(b.Round), 10))
+	sb.WriteByte(0)
+	sb.WriteString(b.PrevBlockHash)
+	sb.WriteByte(0)
+	sb.WriteString(b.Proposer)
+	sb.WriteByte(0)
+	sb.WriteString(strconv.Itoa(len(b.Txs)))
+	for _, tx := range b.Txs {
+		sb.WriteByte(0)
+		sb.WriteString(tx)
+	}
+	return []byte(sb.String())
+}
+
+// Hash returns the SHA256 hex digest of the canonical block encoding.
 func (b *Block) Hash() string {
-	bytes, _ := json.Marshal(b)
-	hash := sha256.Sum256(bytes)
-	return hex.EncodeToString(hash[:])
+	sum := sha256.Sum256(b.canonicalBytes())
+	return hex.EncodeToString(sum[:])
 }
 
 // PowProposal is a block proposal with a fused ML-DSA PoW signature.
